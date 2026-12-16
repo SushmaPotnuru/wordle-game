@@ -5,7 +5,7 @@ defmodule GuessGenerator do
     case Dictionary.load_words() do
       {:ok, words} ->
         GameState.store_candidates(game_id, words)
-        generate_next_guess(words)
+        generate_and_process(game_id, nil, words)
 
       error ->
         error
@@ -24,18 +24,22 @@ defmodule GuessGenerator do
 
         GameState.store_candidates(game_id, filtered)
 
-        generate_next_guess(filtered)
+        generate_and_process(game_id, previous_guess, filtered)
 
       error ->
         error
     end
   end
 
-  defp generate_next_guess([]) do
+  defp generate_and_process(_game_id, _previous_guess, []) do
     {:error, :no_candidates}
   end
 
-  defp generate_next_guess(candidates) do
-    {:ok, Enum.random(candidates)}
+  defp generate_and_process(_game_id, _previous_guess, candidates) do
+    guess = Enum.random(candidates)
+
+    feedback = GameCoordinator.process_feedback(guess)
+
+    {:ok, guess, feedback}
   end
 end
