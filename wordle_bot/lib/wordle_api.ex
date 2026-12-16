@@ -1,10 +1,9 @@
-
 defmodule WordleAPI do
   @base_url "https://wordle-api.we4shakthi.in"
 
   # 1. Register the bot
   def register_bot(name) do
-    url = "#{@base_url}/register"
+    url = "#{@base_url}/game/register"
 
     body = %{
       "mode" => "wordle",
@@ -14,8 +13,12 @@ defmodule WordleAPI do
     case Req.post(url, json: body) do
       {:ok, response} when response.status in 200..299 ->
         case response.body do
-          %{"id" => id} -> {:ok, id}
-          _ -> {:error, "Registration response does not contain an ID"}
+          %{"id" => id} ->
+            cookie = extract_cookie(response)
+            {:ok, {id, cookie}}
+
+          _ ->
+            {:error, "Registration response does not contain an ID"}
         end
 
       {:ok, response} ->
@@ -27,7 +30,7 @@ defmodule WordleAPI do
   end
 
   # 2. Create a new game
-  def create_game(bot_id, _cookie, overwrite) do
+  def create_game(bot_id, cookie, overwrite) do
     url = "#{@base_url}/game/create"
 
     body = %{
@@ -35,9 +38,11 @@ defmodule WordleAPI do
       "overwrite" => overwrite
     }
 
-    case Req.post(url, json: body) do
+    case Req.post(url, json: body, headers: [{"cookie", cookie}]) do
       {:ok, response} when response.status in 200..299 ->
-        {:ok, response.body}
+        updated_cookie = extract_cookie(response)
+        final_cookie = if updated_cookie == "", do: cookie, else: updated_cookie
+        {:ok, final_cookie}
 
       {:ok, response} ->
         {:error, response.body}
@@ -48,7 +53,7 @@ defmodule WordleAPI do
   end
 
   # 3. Submit a guess
-  def submit_guess(bot_id, guess) do
+  def submit_guess(bot_id, guess, cookie) do
     guess = String.downcase(String.trim(guess))
 
     if Regex.match?(~r/^[a-z]{5}$/, guess) do
@@ -59,7 +64,7 @@ defmodule WordleAPI do
         "guess" => guess
       }
 
-      case Req.post(url, json: body) do
+      case Req.post(url, json: body, headers: [{"cookie", cookie}]) do
         {:ok, response} when response.status == 200 ->
           process_feedback(response.body)
 
@@ -132,5 +137,16 @@ defmodule WordleAPI do
 
       {:ok, Enum.join(feedback)}
     end
+  end
+
+  # Private helper to extract Set-Cookie header from response
+  defp extract_cookie(response) do
+    response.headers
+    |> Enum.filter(fn {k, _v} -> String.downcase(k) == "set-cookie" end)
+    |> Enum.flat_map(fn {_k, v} ->
+      List.wrap(v)
+      |> Enum.map(fn cookie_str -> cookie_str |> String.split(";") |> List.first() end)
+    end)
+    |> Enum.join("; ")
   end
 end
